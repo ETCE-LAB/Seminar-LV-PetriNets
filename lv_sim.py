@@ -36,7 +36,7 @@ def setup_lotka_volterra_simulation():
 
     """
     lv_cpn = PetriNet("Lotka-Volterra CPN Model")
-    alpha, beta, gamma, K = 0.5, 0.3, 0.002, 350
+    alpha, beta, gamma, K = 0.5, 0.3, 0.002, 1000
     lv_cpn.globals["alpha"] = alpha
     lv_cpn.globals["beta"] = beta
     lv_cpn.globals["gamma"] = gamma
@@ -47,10 +47,10 @@ def setup_lotka_volterra_simulation():
     lv_cpn.add_place(p_predator)
     lv_cpn.add_place(p_prey)
 
-    exp_predator_huntrate = Expression("gamma * x * y")
-    exp_predator_huntrate.globals["gamma"] = gamma
+    lv_cpn.exp_predator_huntrate = Expression("gamma * x * y")
+    lv_cpn.exp_predator_huntrate.globals["gamma"] = gamma
     t_predator_born = Transition(
-        name="Predator hunts prey", rate_function=exp_predator_huntrate
+        name="Predator hunts prey", rate_function=lv_cpn.exp_predator_huntrate
     )
     lv_cpn.add_transition(t_predator_born)
 
@@ -67,7 +67,7 @@ def setup_lotka_volterra_simulation():
     lv_cpn.add_input(p_predator.name, t_predator_dies.name, Variable("y"))
     lv_cpn.add_output(p_predator.name, t_predator_dies.name, Expression("y - 1"))
 
-    exp_prey_birthrate = Expression("alpha * x")
+    exp_prey_birthrate = Expression("alpha * x * (1 - x/K)")
 
     exp_prey_birthrate.globals["alpha"] = alpha
     exp_prey_birthrate.globals["K"] = K
