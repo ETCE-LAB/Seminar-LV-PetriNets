@@ -4,8 +4,12 @@ import os
 import random
 from pprint import pprint
 import datetime
-import time
 from multiprocessing import Process, Queue
+import queue
+
+# os.environ["QT_QPA_PLATFORM"] = (
+#     "wayland"  # temporary fix for wayland systems. Remove for others
+# )
 
 # Import and activate the plugin (and the rest of SNAKES)
 import snakes.plugins
@@ -84,11 +88,28 @@ def setup_lotka_volterra_simulation():
 
 
 def run_sim_parallel(
+    change_hunt_rate_queue,
+    ask_state_queue,
+    env_state_queue,
+    fig,
+    ax,
     max_time=300,
     render_timedelta=datetime.timedelta(seconds=1),
     time_scale=datetime.timedelta(minutes=1),
-    seed=0,
+    seed=None,
 ):
+    """`change_hunt_rate`: Queue object. The simulator will read this queue
+    and change the hunt rate to the last value added to the queue every time
+    step. Please use maxsize=1 when creating this queue object
+
+    `ask_state_queue`: Queue object. The simulator will read this queue, and
+    whenever it is non-empty, it will add the environment state to the
+    `env_state_queue`, with a timestamp. Please use maxsize=1 when creating this
+    queue object
+
+    https://docs.python.org/3/library/multiprocessing.html#multiprocessing.Queue
+
+    """
     scpn = setup_lotka_volterra_simulation()
 
     places = scpn.place()
@@ -109,16 +130,41 @@ def run_sim_parallel(
 
     # Matplotlib stuff
     #
-    plt.ion()
-    fig, ax = plt.subplots()
     graph = ax.plot([0], [100], color="green", label="Prey (Rabbits)")
     graph = ax.plot([0], [50], color="orange", label="Predator (Humans)")
+
+    hunt_rate_changes = [0.002]
+    hunt_rate_changes_timestamps = [current_realtime]
+
+    env_reads_timestamps = []
+    env_reads_preds = []
+    env_reads_preys = []
 
     while passed_time <= max_time:
         scpn.globals["time_elapsed"] = current_timestamp
         # Make changes to the hunt rate if needed
         # Make changes to the carrying capacity if required
-        #
+
+        try:
+            new_hunt_rate = change_hunt_rate_queue.get_nowait()
+            scpn.exp_predator_huntrate.globals["gamma"] = new_hunt_rate
+            hunt_rate_changes.append(new_hunt_rate)
+            hunt_rate_changes_timestamps.append(current_realtime)
+        except queue.Empty:
+            pass
+
+        try:
+            get_env_state = ask_state_queue.get_nowait()
+            # We dont really care what's inside this queue, just that it has
+            # something in it.
+            state = {place.name: place.get_num_tokens() for place in scpn.place()}
+            env_state_queue.put((state, current_realtime))
+            env_reads_preds.append(state["Predator"])
+            env_reads_preys.append(state["Prey"])
+            env_reads_timestamps.append(current_realtime)
+
+        except queue.Empty:
+            pass
 
         current_timestamp += passed_time
         current_realtime = current_realtime + time_scale * passed_time
@@ -133,16 +179,37 @@ def run_sim_parallel(
         #
         #
         ax.clear()
+        graph = ax.plot(log["realtime"], log["Prey"], color="green", label="Rabbits")
         graph = ax.plot(
-            log["realtime"], log["Prey"], color="green", label="Prey (Rabbits)"
+            log["realtime"], log["Predator"], color="orange", label="Humans"
         )
-        graph = ax.plot(
-            log["realtime"], log["Predator"], color="orange", label="Prey (Rabbits)"
+        graph = ax.scatter(
+            env_reads_timestamps,
+            env_reads_preds,
+            color="black",
+            marker="x",
         )
+        graph = ax.scatter(
+            env_reads_timestamps,
+            env_reads_preys,
+            color="black",
+            marker="x",
+        )
+
+        for hunt_rate_change, hunt_rate_change_timestamp in zip(
+            hunt_rate_changes, hunt_rate_changes_timestamps
+        ):
+            graph = ax.text(
+                hunt_rate_change_timestamp,
+                5,
+                str(hunt_rate_change),
+                transform=ax.transAxes,
+            )
+
         ax.legend()
         fig.canvas.draw()
 
-        print(current_timestamp, current_realtime)
+        # print(current_timestamp, current_realtime)
 
         if passed_time is None:
             print("Stopping criteria reached. Possible extinction event.")
@@ -173,3 +240,32 @@ def run_sim(lv_cpn, max_steps=20000, seed=0, plot=False):
         plt.plot(sim["time"], sim["Prey"])
         plt.show()
     return sim
+
+
+def create_sim_process():
+    change_hunt_rate_queue = Queue(maxsize=1)
+    ask_state_queue = Queue(maxsize=1)
+    env_state_queue = Queue()
+
+    plt.ion()
+    fig, ax = plt.subplots()
+    p = Process(
+        target=run_sim_parallel,
+        args=(change_hunt_rate_queue, ask_state_queue, env_state_queue, fig, ax),
+    )
+
+    return p, change_hunt_rate_queue, ask_state_queue, env_state_queue
+
+
+if __name__ == "__main__":
+    process, hunt_rate_queue, ask_state_queue, env_state_queue = create_sim_process()
+    process.start()
+
+    # Change hunt_rate:
+    # hunt_rate_queue.put(0.005)
+    #
+    # Ask for state:
+    #
+    # ask_state_queue.put(True)
+    #
+    # state, timestamp = env_state_queue.get()
