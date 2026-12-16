@@ -21,6 +21,8 @@ scikit-learn = "*"
 tqdm = "*"
 stable-baselines3 = {extras = ["extra"], version = ">=2.0.0a4"}
 gymnasium = {extras = ["box2d"], version = "*"}
+pyqt6 = "*"
+
 [dev-packages]
 
 [requires]

@@ -4,12 +4,10 @@ import os
 import random
 from pprint import pprint
 import datetime
-from multiprocessing import Process, Queue
+import matplotlib
+from threading import Thread
 import queue
-
-# os.environ["QT_QPA_PLATFORM"] = (
-#     "wayland"  # temporary fix for wayland systems. Remove for others
-# )
+import time
 
 # Import and activate the plugin (and the rest of SNAKES)
 import snakes.plugins
@@ -135,10 +133,13 @@ def run_sim_parallel(
 
     hunt_rate_changes = [0.002]
     hunt_rate_changes_timestamps = [current_realtime]
+    hunt_rate_changes_indices = [0]
 
     env_reads_timestamps = []
     env_reads_preds = []
     env_reads_preys = []
+
+    sim_inds = 0
 
     while passed_time <= max_time:
         scpn.globals["time_elapsed"] = current_timestamp
@@ -150,6 +151,7 @@ def run_sim_parallel(
             scpn.exp_predator_huntrate.globals["gamma"] = new_hunt_rate
             hunt_rate_changes.append(new_hunt_rate)
             hunt_rate_changes_timestamps.append(current_realtime)
+            hunt_rate_changes_indices.append(sim_inds)
         except queue.Empty:
             pass
 
@@ -170,7 +172,7 @@ def run_sim_parallel(
         current_realtime = current_realtime + time_scale * passed_time
         log["time"].append(current_timestamp)
         log["realtime"].append(current_realtime)
-        log["hunt_rate"].append(lv_cpn.exp_predator_huntrate.globals["gamma"])
+        log["hunt_rate"].append(scpn.exp_predator_huntrate.globals["gamma"])
 
         for place in scpn.place():
             log[place.name].append(place.get_num_tokens())
@@ -198,14 +200,14 @@ def run_sim_parallel(
             marker="x",
         )
 
-        for hunt_rate_change, hunt_rate_change_timestamp in zip(
-            hunt_rate_changes, hunt_rate_changes_timestamps
+        for hunt_rate_change, hunt_rate_change_timestamp, hunt_rate_index in zip(
+            hunt_rate_changes, hunt_rate_changes_timestamps, hunt_rate_changes_indices
         ):
             graph = ax.text(
                 hunt_rate_change_timestamp,
-                5,
+                log["Predator"][hunt_rate_index],
                 str(hunt_rate_change),
-                transform=ax.transAxes,
+                fontsize=10,
             )
 
         ax.legend()
@@ -227,7 +229,9 @@ def run_sim_parallel(
         ).total_seconds()
 
         if time_to_wait > 0:
-            plt.pause(time_to_wait)
+            time.sleep(time_to_wait)
+
+        sim_inds += 1
 
     print("Simulation Ended")
     return scpn, log
@@ -245,13 +249,13 @@ def run_sim(lv_cpn, max_steps=20000, seed=0, plot=False):
 
 
 def create_sim_process():
-    change_hunt_rate_queue = Queue(maxsize=1)
-    ask_state_queue = Queue(maxsize=1)
-    env_state_queue = Queue()
+    change_hunt_rate_queue = queue.Queue(maxsize=1)
+    ask_state_queue = queue.Queue(maxsize=1)
+    env_state_queue = queue.Queue()
 
     plt.ion()
     fig, ax = plt.subplots()
-    p = Process(
+    p = Thread(
         target=run_sim_parallel,
         args=(change_hunt_rate_queue, ask_state_queue, env_state_queue, fig, ax),
     )
@@ -259,9 +263,12 @@ def create_sim_process():
     return p, change_hunt_rate_queue, ask_state_queue, env_state_queue
 
 
+thread, hunt_rate_queue, ask_state_queue, env_state_queue = create_sim_process()
+thread.start()
+
 if __name__ == "__main__":
-    process, hunt_rate_queue, ask_state_queue, env_state_queue = create_sim_process()
-    process.start()
+    thread, hunt_rate_queue, ask_state_queue, env_state_queue = create_sim_process()
+    thread.start()
 
     # Change hunt_rate:
     # hunt_rate_queue.put(0.005)
