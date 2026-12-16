@@ -262,10 +262,6 @@ def create_sim_process():
 
     return p, change_hunt_rate_queue, ask_state_queue, env_state_queue
 
-
-thread, hunt_rate_queue, ask_state_queue, env_state_queue = create_sim_process()
-thread.start()
-
 if __name__ == "__main__":
     thread, hunt_rate_queue, ask_state_queue, env_state_queue = create_sim_process()
     thread.start()
