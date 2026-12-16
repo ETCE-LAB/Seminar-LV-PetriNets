@@ -170,6 +170,8 @@ def run_sim_parallel(
         current_realtime = current_realtime + time_scale * passed_time
         log["time"].append(current_timestamp)
         log["realtime"].append(current_realtime)
+        log["hunt_rate"].append(lv_cpn.exp_predator_huntrate.globals["gamma"])
+
         for place in scpn.place():
             log[place.name].append(place.get_num_tokens())
 
