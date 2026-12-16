@@ -3,6 +3,9 @@
 import os
 import random
 from pprint import pprint
+import datetime
+import time
+from multiprocessing import Process, Queue
 
 # Import and activate the plugin (and the rest of SNAKES)
 import snakes.plugins
@@ -67,17 +70,98 @@ def setup_lotka_volterra_simulation():
     lv_cpn.add_input(p_predator.name, t_predator_dies.name, Variable("y"))
     lv_cpn.add_output(p_predator.name, t_predator_dies.name, Expression("y - 1"))
 
-    exp_prey_birthrate = Expression("alpha * x * (1 - x/K)")
+    lv_cpn.exp_prey_birthrate = Expression("alpha * x * (1 - x/K)")
 
-    exp_prey_birthrate.globals["alpha"] = alpha
-    exp_prey_birthrate.globals["K"] = K
-    t_prey_born = Transition("Prey born", rate_function=exp_prey_birthrate)
+    lv_cpn.exp_prey_birthrate.globals["alpha"] = alpha
+    lv_cpn.exp_prey_birthrate.globals["K"] = K
+    t_prey_born = Transition("Prey born", rate_function=lv_cpn.exp_prey_birthrate)
     lv_cpn.add_transition(t_prey_born)
 
     lv_cpn.add_input(p_prey.name, t_prey_born.name, Variable("x"))
     lv_cpn.add_output(p_prey.name, t_prey_born.name, Expression("x + 1"))
 
     return lv_cpn
+
+
+def run_sim_parallel(
+    max_time=300,
+    render_timedelta=datetime.timedelta(seconds=1),
+    time_scale=datetime.timedelta(minutes=1),
+    seed=0,
+):
+    scpn = setup_lotka_volterra_simulation()
+
+    places = scpn.place()
+    log: dict[str, list[float | int]]
+    log = {place.name: [] for place in places}
+    log.update({"time": [], "realtime": [], "carrying_capacity": [], "hunt_rate": []})
+    rng = None
+    if seed is not None:
+        rng = np.random.default_rng(seed).random
+    else:
+        rng = np.random.random
+
+    passed_time = 0
+    current_timestamp = 0
+    scpn.globals["time_elapsed"] = current_timestamp
+    init_time = datetime.datetime.now()
+    current_realtime = init_time
+
+    # Matplotlib stuff
+    #
+    plt.ion()
+    fig, ax = plt.subplots()
+    graph = ax.plot([0], [100], color="green", label="Prey (Rabbits)")
+    graph = ax.plot([0], [50], color="orange", label="Predator (Humans)")
+
+    while passed_time <= max_time:
+        scpn.globals["time_elapsed"] = current_timestamp
+        # Make changes to the hunt rate if needed
+        # Make changes to the carrying capacity if required
+        #
+
+        current_timestamp += passed_time
+        current_realtime = current_realtime + time_scale * passed_time
+        log["time"].append(current_timestamp)
+        log["realtime"].append(current_realtime)
+        for place in scpn.place():
+            log[place.name].append(place.get_num_tokens())
+
+        passed_time = scpn.step(rng)
+
+        # Render
+        #
+        #
+        ax.clear()
+        graph = ax.plot(
+            log["realtime"], log["Prey"], color="green", label="Prey (Rabbits)"
+        )
+        graph = ax.plot(
+            log["realtime"], log["Predator"], color="orange", label="Prey (Rabbits)"
+        )
+        ax.legend()
+        fig.canvas.draw()
+
+        print(current_timestamp, current_realtime)
+
+        if passed_time is None:
+            print("Stopping criteria reached. Possible extinction event.")
+            break
+
+        # Wait
+        #
+
+        time_now = datetime.datetime.now()
+
+        time_to_wait = (
+            (current_realtime + time_scale * passed_time) - time_now
+        ).total_seconds()
+
+        if time_to_wait > 0:
+            plt.pause(time_to_wait)
+
+    print("Simulation Ended")
+    return scpn, log
 
 
 def run_sim(lv_cpn, max_steps=20000, seed=0, plot=False):
